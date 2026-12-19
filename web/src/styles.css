@@ -1,0 +1,156 @@
+:root {
+  font: 14px/1.55 Inter, system-ui, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  color: #18283e;
+  background: #f4f7fa;
+  --line: #e0e7ef;
+  --muted: #64748b;
+  --accent: #087e75;
+  --side: 222px;
+  --gutter: clamp(22px, 3.4vw, 62px);
+}
+* {box-sizing: border-box}
+a {color: var(--accent); text-decoration: none}
+svg {flex: none; vertical-align: middle}
+h1,h2,p,dl,dd,pre {margin: 0}
+h1 {font-size: 25px; letter-spacing: -.6px}
+h2 {font-size: 17px; line-height: 1.5}
+p, small, time, dt {color: var(--muted)}
+p {margin-top: 6px; line-height: 1.7}
+small {font-size: 12px; font-weight: 400}
+code,pre {font: 13px/1.65 'Cascadia Code', Consolas, monospace}
+button,select,input {color: inherit; font: inherit; background: white; min-width: 0}
+button, select, .field {border: 1px solid #d8e0e9; border-radius: 8px; padding: 0 13px; height: 36px; font-size: 13px}
+button,select {cursor: pointer; white-space: nowrap; transition: .16s}
+button,.field,.inline,.row,.heading,.toolbar,header,nav a,.brand,.sideFoot,article {display: flex; align-items: center; gap: 8px}
+button:hover,select:hover {border-color: #7bbaaf; color: var(--accent)}
+button:disabled {opacity: .55; cursor: wait}
+:focus-visible {outline: 3px solid #50c8ba; outline-offset: 2px}
+.field {background: white; color: #8092a7}
+.field:focus-within {border-color: #169d92; box-shadow: 0 0 0 3px #18b1a018}
+input {width: 100%; padding: 0; height: 100%; color: #223653; border: none}
+input:focus-visible {outline: none}
+input::placeholder {color: #8391a6}
+[role=alert] {background: #fff2f1; color: #a53c39; border: 1px solid #ffdad7; border-radius: 8px; padding: 12px 16px; margin-top: 16px; overflow-wrap: anywhere; white-space: pre-wrap}
+aside {position: fixed; inset: 0 auto 0 0; width: var(--side); padding: 27px 15px; background: linear-gradient(167deg,#132b48,#0d1b31 72%); color: #c0cfe0; display: flex; flex-direction: column}
+.brand {color: white; font-size: 21px; font-weight: 700; letter-spacing: -.85px; margin: 0 10px 46px; gap: 0}
+.brand span {color: #65dec9}
+.brand svg {margin-right: 9px}
+aside>small {color: #8ba0b9; margin: 0 14px 13px; letter-spacing: .08em}
+nav {display: grid; gap: 7px}
+nav a {border-radius: 9px; height: 46px; padding: 0 15px; gap: 13px; color: inherit; font-weight: 500}
+nav a:hover {background: #ffffff09}
+nav a[aria-current] {background: #1c4456; color: #82f0de; box-shadow: inset 3px 0 #45d3bc}
+.sideFoot {border-top: 1px solid #ffffff1c; padding: 20px 8px 0; color: #8da4be; margin-top: auto; font-size: 12px}
+main {margin-left: var(--side)}
+header {height: 64px; border-bottom: 1px solid var(--line); background: white; padding: 0 var(--gutter); font-size: 13px; color: #53677d}
+header span {margin: 0 5px; color: #b2bfce}
+.wrap {padding: 32px var(--gutter) 60px; max-width: 1340px; margin: auto}
+.heading {justify-content: space-between; margin-bottom: 23px}
+.panel {border-radius: 15px; border: 1px solid var(--line); box-shadow: 0 3px 10px #23395504, 0 1px 2px #23395503; background: white; overflow: hidden; margin-top: 22px}
+.create {position: relative; padding: 25px 28px 19px; background: linear-gradient(155deg,#fff 42%,#f3fcfa); border-color: #cedfe1}
+.circuit {position: absolute; top: 5px; right: 1%; width: min(34%,310px); pointer-events: none; mask-image: linear-gradient(to right,transparent,#000 35%,#000 82%,transparent)}
+.create h2 {font-size: 19px}
+.create p {font-size: 13px}
+form {display: grid; grid-template-columns: minmax(0,2fr) minmax(150px,1fr) auto; align-items: end; gap: 15px; margin-top: 23px}
+label {font-size: 13px; font-weight: 600; min-width: 0}
+label small {margin-left: 3px}
+label .field {height: 44px; font-size: 14px; margin-top: 7px; font-weight: 400}
+.primary {background: var(--accent); color: white; height: 44px; border-color: var(--accent); padding: 0 23px; font-size: 14px; font-weight: 600; justify-content: center; box-shadow: 0 2px 4px #097f7520}
+.primary:hover {background: #05685f; color: white; border-color: #05685f}
+.link {background: transparent; border: 0; padding: 0; color: var(--accent); height: 24px; font-size: 13px; margin-top: 14px; gap: 5px}
+.link:hover,.inline:hover {text-decoration: underline}
+.toolbar {padding: 22px 25px; gap: 12px}
+.toolbar h2 {margin-right: auto}
+h2 small {background: #eef2f7; padding: 2px 8px; border-radius: 7px; margin-left: 4px; vertical-align: 2px}
+.toolbar .field {max-width: 220px}
+.grid {display: grid; grid-template-columns: minmax(0,1fr) 110px 104px 120px 16px; gap: 12px; align-items: center; padding: 17px 25px; border-top: 1px solid #edf1f5; color: inherit}
+.header {color: var(--muted); background: #f8fafc; font-size: 12px; padding-block: 11px}
+.job:hover {background: #f8fcfc; color: var(--accent)}
+.job strong,.job small {display: block; white-space: nowrap; text-overflow: ellipsis; overflow: hidden}
+.job small {margin-top: 4px}
+.job svg,.job code,.job time {color: var(--muted); font-size: 12px}
+.empty {display: flex; align-items: center; justify-content: center; flex-direction: column; min-height: 192px; text-align: center; color: var(--muted); font-size: 13px; gap: 13px; padding: 20px}
+.empty svg {color: #90a5b9; background: #f2f6fa; border-radius: 16px; padding: 12px; width: 55px; height: 55px}
+.badge {display: inline-flex; width: fit-content; align-items: center; gap: 6px; font-size: 12px; font-weight: 500; padding: 4px 9px; border-radius: 20px; background: #eef2f6; color: #54657c}
+.badge i {width: 6px; height: 6px; border-radius: 100%; background: currentColor}
+.running {background: #ebf3ff; color: #2960ac}
+.SUCCEEDED {background: #e0f7ed; color: #087458}
+.FAILED {background: #ffefef; color: #bd4144}
+.NEEDS_INFO {background: #fff4d8; color: #925908}
+.body,.summary {padding: 26px; overflow-wrap: anywhere}
+.row {flex-wrap: wrap; gap: 11px; font-size: 13px; color: #51657a}
+.summary h1 {margin: 17px 0 10px; font-size: 22px}
+.footer {border-top: 1px solid var(--line); padding-top: 16px; margin-top: 18px; gap: 20px}
+.footer button {margin-left: auto}
+.tabs {display: flex; gap: 22px; padding: 0 24px; border-bottom: 1px solid var(--line); overflow-x: auto}
+.tabs button {border: none; border-bottom: 2px solid transparent; border-radius: 0; height: 54px; padding: 0 4px; font-size: 14px; color: var(--muted)}
+.tabs [aria-pressed=true] {border-color: var(--accent); color: var(--accent); font-weight: 600}
+.timeline {list-style: none; padding: 28px 32px; margin: 0; overflow-wrap: anywhere}
+.timeline li {position: relative; padding: 0 0 23px 22px; border-left: 2px solid #d6ede9}
+.timeline li:last-child {padding-bottom: 0; border-color: transparent}
+.timeline li:before {content: ''; width: 10px; height: 10px; border-radius: 50%; background: #17aa96; box-shadow: 0 0 0 4px #e1f7f3; position: absolute; top: 6px; left: -6px}
+.timeline time {float: right; font-size: 12px}
+.timeline p {white-space: pre-wrap; font-size: 13px}
+.artifact,.tests {padding: 20px}
+.artifact button {margin: 0 0 12px auto}
+pre {padding: 18px; color: #deebf6; background: #122138; overflow: auto; max-height: 72vh; border-radius: 9px; tab-size: 4; white-space: pre-wrap; overflow-wrap: anywhere}
+pre span {display: block}
+.add {background: #124338; color: #87edc0}
+.del {background: #502e40; color: #ffbcb4}
+.hunk {color: #85caff}
+summary {cursor: pointer; padding: 12px 0; overflow-wrap: anywhere}
+summary code,article code {background: #edf6f5; color: var(--accent); padding: 4px 8px; border-radius: 6px; margin-left: 8px}
+.cards {display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 16px}
+.cards section {margin: 0; padding: 21px; font-size: 13px; color: var(--muted)}
+.cards strong {display: block; font-size: 25px; margin-top: 9px; color: #173553; overflow-wrap: anywhere}
+.bar {margin-top: 24px; display: grid; align-items: center; grid-template-columns: 90px auto 40px; gap: 18px}
+progress {accent-color: var(--accent); width: 100%; height: 12px}
+dl,article {margin-top: 17px}
+dl div,article {padding: 16px 0; border-top: 1px solid var(--line); display: flex; gap: 16px}
+dt {min-width: 33%}
+article svg {color: var(--accent)}
+article code {margin-left: auto}
+@media(max-width:1050px) {
+  :root {--side: 190px}
+  .grid {grid-template-columns: minmax(0,1fr) 95px 88px 105px 16px; gap: 6px}
+  .cards {grid-template-columns: 1fr 1fr}
+  .circuit {width: 26%; top: 16px}
+}
+@media(max-width:900px) {
+  aside {position: static; width: auto; padding: 14px 20px; flex-direction: row; justify-content: space-between; align-items: center}
+  .brand {margin: 0; font-size: 19px}
+  nav {display: flex; gap: 4px}
+  nav a {font-size: 13px; gap: 6px; padding: 0 10px; height: 40px}
+  nav a[aria-current] {box-shadow: none}
+  aside>small,.sideFoot,header {display: none}
+  main {margin: 0}
+}
+@media(max-width:700px) {
+  aside {display: block; padding: 12px}
+  .brand {margin: 0 4px 12px}
+  nav {justify-content: space-between}
+  nav a {flex: 1; justify-content: center; flex-direction: column; gap: 3px; height: 56px; padding: 0; font-size: 12px}
+  .wrap {padding: 20px 14px 40px}
+  .heading {margin-bottom: 15px}
+  h1 {font-size: 22px}
+  .panel {margin-top: 15px; border-radius: 12px}
+  .create,.summary,.body,.artifact,.tests {padding: 18px}
+  .circuit,.header,.job svg,.job code {display: none}
+  form {grid-template-columns: minmax(0,1fr) auto; gap: 12px; margin-top: 15px}
+  label:first-child,.toolbar h2 {grid-column: 1/-1}
+  .primary {padding: 0 13px}
+  .toolbar {display: grid; grid-template-columns: minmax(0,1fr) auto; padding: 16px; gap: 10px}
+  .toolbar .field {max-width: none}
+  .job {grid-template-columns: minmax(0,1fr) auto; padding: 15px 16px}
+  .job time {grid-column: 1/-1}
+  .cards {gap: 10px}
+  .cards section {padding: 15px; margin: 0}
+  .cards strong {font-size: 21px}
+  .bar {grid-template-columns: 76px auto 26px; gap: 9px}
+  .tabs {gap: 16px; padding: 0 16px}
+  .timeline {padding: 22px}
+  .timeline time {display: block; float: none}
+  .footer {gap: 10px}
+  article {align-items: flex-start; flex-direction: column; gap: 6px}
+  article code {margin: 0}
+}

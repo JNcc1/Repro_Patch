@@ -1,0 +1,113 @@
+import io
+import tarfile
+import json
+
+import pytest
+from fastapi.testclient import TestClient
+import main
+import store
+import repository
+import workflow
+import model
+import runner
+
+
+@pytest.fixture(autouse=True)
+def isolated(tmp_path, monkeypatch):
+    monkeypatch.setattr(store, 'DATA', tmp_path)
+    store.init()
+
+
+def test_demo_sse_and_access(monkeypatch):
+    monkeypatch.setattr(main,'TOKEN','testing')
+    with TestClient(main.app) as c:
+        assert c.post('/api/jobs',json={'issue_url':'https://example.org/x'}).status_code==422
+        assert c.post('/api/jobs',json={'demo':True},headers={'Origin':'https://example.org'}).status_code==403
+        assert c.post('/a2a/issue2patch',json={}).status_code==401
+        assert c.get('/.well-known/agent-card.json').json()['skills'][0]['id']=='issue-repair'
+        headers={'Authorization':'Bearer testing'}
+        req={'jsonrpc':'2.0','id':7,'method':'message/send','params':{'message':{'messageId':'abc','parts':[{'data':{'demo':True}}]}}}
+        uid=c.post('/a2a/issue2patch',json=req,headers=headers).json()['result']['id']
+        assert c.post('/a2a/issue2patch',json=req,headers=headers).json()['result']['id']==uid
+        events=c.get(f'/api/jobs/{uid}/events').text.strip().split('\n\n')
+        assert json.loads(events[-1][6:])['status']=='SUCCEEDED'
+        assert 'tinycalc' in c.get(f'/api/jobs/{uid}/patch').text
+        assert c.get('/api/evals').json()==[]
+        req.update(method='tasks/get',params={'id':uid})
+        result=c.post('/a2a/issue2patch',json=req,headers=headers).json()['result']
+        assert result['status']['state']=='completed' and result['artifacts']
+        retry=c.post(f'/api/jobs/{uid}/retry').json()
+        assert retry['id']!=uid
+        assert c.post('/api/jobs/'+retry['id']+'/cancel').json()['status']=='CANCELLED'
+
+
+def test_repo():
+    assert repository.parse('https://github.com/foo/bar/issues/1')==('foo/bar','1')
+    for url in ['http://github.com/foo/bar/issues/2','https://github.com/../bar/issues/1','https://github.com/foo/bar/issues/1?q']:
+        with pytest.raises(ValueError):
+            repository.parse(url)
+    files={'foo.py':b'def calculate(): return 1','bar.py':b'import foo'}
+    assert repository.rank(files,'calculate')[0]=='foo.py'
+    buf=io.BytesIO()
+    with tarfile.open(fileobj=buf,mode='w:gz') as tar:
+        tar.addfile(tarfile.TarInfo('root/../escape'))
+    with pytest.raises(ValueError):
+        repository.unpack(buf.getvalue())
+
+
+def test_workflow_mocked_external_services(monkeypatch):
+    monkeypatch.setattr(model,'KEY','test')
+    monkeypatch.setattr(model,'MODEL','test')
+    monkeypatch.setattr(model,'DIAG','http://127.0.0.1:5555')
+    monkeypatch.setattr(repository,'snapshot',lambda *args: ('Bad sum','','a'*40,{'calc.py':b'def add(x): return x-1\n'}))
+    answers=iter([{'test':'def test_repro(): assert False'}, {'matches':True}, {'changes':{'calc.py':'def add(x): return x\n'}}, {'suspect_files':['invalid.py']}, {'failure_type':'AssertionError','suspect_files':['calc.py'],'evidence':['AssertionError']}, {'changes':{'calc.py':'def add(x): return x+1\n'}}])
+    monkeypatch.setattr(model,'ask',lambda *args: next(answers))
+    codes=iter([0,1,1,0,0])
+    monkeypatch.setattr(runner,'run',lambda *args:(next(codes),'AssertionError\nREPROPATCH_PASSED='+'a'*64))
+    client=TestClient(main.app)
+    def post(url,headers,json,**kwargs):
+        return client.post('/a2a/repro',headers=headers,json=json)
+    monkeypatch.setattr(workflow.httpx,'post',post)
+    job=store.create('foo/bar','https://github.com/foo/bar/issues/1','')
+    workflow.execute(job)
+    result=store.get(job['id'])
+    assert result['status']=='SUCCEEDED' and result['attempts']==2
+    assert result['a2a']['state']=='completed'
+    assert result['diagnosis']['source']=='fallback'
+    assert len(result['tests'])==5
+    assert 'x+1' in result['patch']
+
+
+def test_missing_or_changed_evidence(monkeypatch):
+    uid=store.create('demo/tinycalc','','')['id']
+    logs=iter(['REPROPATCH_PASSED='+'a'*64,'REPROPATCH_PASSED='+'b'*64,'skipped'])
+    monkeypatch.setattr(runner,'run',lambda *args:(0,next(logs)))
+    workflow.run_test(uid,{},None,'base')
+    with pytest.raises(RuntimeError,match='集合不一致'):
+        workflow.run_test(uid,{},None,'p2p')
+    with pytest.raises(RuntimeError,match='缺少有效'):
+        workflow.run_test(uid,{},'test','f2p')
+
+
+def test_model_redaction_preserves_json_and_usage(monkeypatch):
+    from unittest.mock import Mock
+    uid = store.create('fixture/calc', '', '')['id']
+    response = Mock()
+    response.json.return_value = {'choices': [{'message': {'content': '{"ok":true}'}}], 'usage': {'total_tokens': 42}}
+    post = Mock(return_value=response)
+    monkeypatch.setattr(model.httpx, 'post', post)
+    payload = {'files': {'calc.py': 'password = "private-value"\nreturn 1'}, 'log': ['token: temporary-value']}
+    assert model.ask(uid, 'test', payload) == {'ok': True}
+    content = post.call_args.kwargs['json']['messages'][-1]['content']
+    assert 'private-value' not in content and 'temporary-value' not in content
+    assert json.loads(content)['files']['calc.py'].endswith('return 1')
+    assert store.get(uid)['tokens'] == 42
+
+
+def test_restart_and_cancellation():
+    uid=store.create('demo/tinycalc','','')['id']
+    store.update(uid,'INDEXING')
+    store.init()
+    assert store.get(uid)['status']=='FAILED'
+    with pytest.raises(store.Stopped):
+        store.update(uid,'SUCCEEDED')
