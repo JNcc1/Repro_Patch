@@ -27,13 +27,40 @@ async def lifespan(app):
     stop=threading.Event()
     thread=threading.Thread(target=workflow.worker,args=(stop,),daemon=True)
     thread.start()
-    yield
-    stop.set()
-    store.wake.set()
-    thread.join(1)
+    try:
+        yield
+    finally:
+        stop.set()
+        store.wake.set()
+        await asyncio.to_thread(thread.join, 1)
+
+
+MAX_BODY_BYTES = 64 * 1024
+
+
+class BodyLimit:
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope['type'] != 'http':
+            return await self.app(scope, receive, send)
+        remaining = MAX_BODY_BYTES
+
+        async def limited_receive():
+            nonlocal remaining
+            message = await receive()
+            if message['type'] == 'http.request':
+                remaining -= len(message.get('body', b''))
+                if remaining < 0:
+                    raise HTTPException(413, 'Request too large')
+            return message
+
+        await self.app(scope, limited_receive, send)
 
 
 app=FastAPI(title='ReproPatch', lifespan=lifespan)
+app.add_middleware(BodyLimit)
 app.add_middleware(TrustedHostMiddleware,allowed_hosts=['127.0.0.1','localhost','testserver'])
 DIST=store.ROOT/'web'/'dist'
 TOKEN=os.getenv('A2A_TOKEN','')
@@ -44,7 +71,12 @@ async def local_only(request:Request,call_next):
     origin=request.headers.get('origin')
     if origin and origin not in {workflow.ORIGIN,workflow.ORIGIN.replace('127.0.0.1','localhost'),'http://localhost:5173','http://127.0.0.1:5173'}:
         return PlainTextResponse('Invalid origin',403)
-    if int(request.headers.get('content-length','0'))>65536:
+    lengths = request.headers.getlist('content-length')
+    length = lengths[0] if lengths else '0'
+    if len(lengths) > 1 or not length.isascii() or not length.isdecimal():
+        return PlainTextResponse('Invalid content length', 400)
+    length = length.lstrip('0') or '0'
+    if len(length) > len(str(MAX_BODY_BYTES)) or int(length) > MAX_BODY_BYTES:
         return PlainTextResponse('Request too large',413)
     response=await call_next(request)
     response.headers['X-Content-Type-Options']='nosniff'
@@ -189,29 +221,62 @@ def rpc(agent:str,body:dict,authorization:str=Header('')):
     expected={'issue2patch':TOKEN,'repro':workflow.INTERNAL}.get(agent)
     if not expected or not hmac.compare_digest(authorization.encode(),('Bearer '+expected).encode()):
         raise HTTPException(401,'A2A 未启用或凭据无效')
-    envelope={'id':body.get('id'),'jsonrpc':'2.0'}
-    method=body.get('method')
+    request_id = body.get('id')
+    method = body.get('method')
+    valid_id = request_id is None or type(request_id) in (str, int)
+    envelope = {'id': request_id if valid_id else None, 'jsonrpc': '2.0'}
+
+    def error(code, message):
+        return {**envelope, 'error': {'code': code, 'message': message}}
+
+    if body.get('jsonrpc') != '2.0' or not valid_id or not isinstance(method, str):
+        return error(-32600, 'Invalid request')
+    params = body.get('params')
+    task_method = agent == 'issue2patch' and method in ('tasks/get', 'tasks/cancel')
+    if not task_method and method not in ('message/send', 'message/stream'):
+        return error(-32601, 'Unsupported method')
     try:
-        params=body['params']
-        if agent=='issue2patch' and method in ('tasks/get','tasks/cancel'):
-            result=as_task((detail if method=='tasks/get' else cancel)(params['id']))
-        elif method in ('message/send','message/stream'):
-            msg=params['message']
-            data=msg['parts'][0]['data']
-            if agent=='repro':
-                uid=msg['messageId']
-                evidence=workflow.reproduce(data['job_id'])
-                result=dict(kind='task',id=uid,contextId=uid,status={'state':'completed' if evidence['matches'] else 'input-required'},artifacts=[artifact(uid,evidence)])
-            else:
-                job=submit(Submission(**data),'a2a:'+msg['messageId'])
-                if method=='message/stream':
-                    return StreamingResponse(stream(job['id'],envelope),media_type='text/event-stream')
-                result=as_task(job)
+        if task_method:
+            uid = rpc_id(params['id'])
         else:
-            return {**envelope,'error':{'code':-32601,'message':'Unsupported method'}}
-        return {**envelope,'result':result}
-    except Exception as exc:
-        return {**envelope,'error':{'code':-32602,'message':workflow.describe(exc)}}
+            msg = params['message']
+            uid = rpc_id(msg['messageId'])
+            data = msg['parts'][0]['data']
+            if agent == 'repro':
+                job_id = rpc_id(data['job_id'])
+            else:
+                submission = Submission(**data)
+    except (KeyError, IndexError, TypeError, ValueError):
+        return error(-32602, 'Invalid params')
+
+    try:
+        if task_method:
+            result = as_task((detail if method == 'tasks/get' else cancel)(uid))
+        elif agent == 'repro':
+            evidence = workflow.reproduce(job_id)
+            result = dict(kind='task', id=uid, contextId=uid,
+                          status={'state': 'completed' if evidence['matches'] else 'input-required'},
+                          artifacts=[artifact(uid, evidence)])
+        else:
+            job = submit(submission, 'a2a:' + uid)
+            if method == 'message/stream':
+                return StreamingResponse(stream(job['id'], envelope), media_type='text/event-stream')
+            result = as_task(job)
+        return {**envelope, 'result': result}
+    except HTTPException as exc:
+        if exc.status_code == 404:
+            return error(-32001, 'Task not found')
+        if exc.status_code == 422:
+            return error(-32602, 'Invalid params')
+        return error(-32603, 'Internal error')
+    except Exception:
+        return error(-32603, 'Internal error')
+
+
+def rpc_id(value):
+    if not isinstance(value, str) or not value.strip() or len(value) > 116:
+        raise ValueError('Invalid identifier')
+    return value
 
 
 if (DIST/'assets').is_dir():

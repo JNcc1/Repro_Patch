@@ -18,6 +18,59 @@ def isolated(tmp_path, monkeypatch):
     store.init()
 
 
+def test_lifespan_cleanup_on_error(monkeypatch):
+    import asyncio
+    import threading
+
+    stopped = threading.Event()
+
+    def worker(stop):
+        if stop.wait(2):
+            stopped.set()
+
+    async def run():
+        async with main.lifespan(main.app):
+            raise RuntimeError('shutdown')
+
+    monkeypatch.setattr(workflow, 'worker', worker)
+    with pytest.raises(RuntimeError, match='shutdown'):
+        asyncio.run(run())
+    assert stopped.is_set()
+
+
+def test_request_bounds():
+    client = TestClient(main.app)
+    url = '/api/jobs'
+    for invalid in ('-1', 'unknown', '+5'):
+        assert client.post(url, content=b'{}', headers={'Content-Length': invalid}).status_code == 400
+    data = b'{"demo":true}'.ljust(main.MAX_BODY_BYTES)
+    assert client.post(url, content=data + b' ').status_code == 413
+    assert client.post(url, content=iter([data, b' '])).status_code == 413
+    assert not store.listing()
+    assert client.post(url, content=iter([data]), headers={'Content-Type': 'application/json'}).status_code == 200
+
+
+def test_rpc_validation_and_error_privacy(monkeypatch):
+    monkeypatch.setattr(main, 'TOKEN', 'testing')
+    client = TestClient(main.app, headers={'Authorization': 'Bearer testing'})
+    url = '/a2a/issue2patch'
+    req = {'jsonrpc': '2.0', 'id': 4, 'method': 'message/send', 'params': {}}
+    assert client.post(url, json={**req, 'jsonrpc': '1.0'}).json()['error']['code'] == -32600
+    msg = {'messageId': ' ', 'parts': [{'data': {'demo': True}}]}
+    req['params']['message'] = msg
+    assert client.post(url, json=req).json()['error']['code'] == -32602
+    assert not store.listing()
+
+    def unavailable(*args):
+        raise RuntimeError('private diagnostic')
+
+    monkeypatch.setattr(store, 'create', unavailable)
+    msg['messageId'] = 'demo-id'
+    response = client.post(url, json=req)
+    assert response.json()['error']['code'] == -32603
+    assert 'private diagnostic' not in response.text
+
+
 def test_demo_sse_and_access(monkeypatch):
     monkeypatch.setattr(main,'TOKEN','testing')
     with TestClient(main.app) as c:
