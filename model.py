@@ -1,6 +1,7 @@
 import json
 import os
 import re
+from pathlib import Path
 from urllib.parse import urlsplit
 
 import httpx
@@ -12,6 +13,62 @@ BASE = os.getenv('LLM_BASE_URL','https://api.openai.com/v1')
 DIAG = os.getenv('DIAG_BASE_URL','')
 ADAPTER = os.getenv('DIAG_MODEL','repropatch-lora')
 BUDGET = 40000
+CONFIG_PATH = Path(os.getenv('REPRO_DATA', Path(__file__).resolve().parent / 'data')) / 'model-config.json'
+
+
+def _valid_base(value):
+    parsed = urlsplit(value)
+    if parsed.scheme == 'https' and parsed.netloc:
+        return value.rstrip('/')
+    if parsed.scheme == 'http' and parsed.hostname in ('127.0.0.1', 'localhost', '::1'):
+        return value.rstrip('/')
+    raise ValueError('模型地址必须使用 HTTPS，或仅使用本机 HTTP 地址')
+
+
+def _mask(value):
+    return '已配置 · ' + value[-4:] if value else ''
+
+
+def load_config():
+    global MODEL, KEY, BASE, DIAG, ADAPTER
+    try:
+        config = json.loads(CONFIG_PATH.read_text(encoding='utf8'))
+    except (FileNotFoundError, OSError, json.JSONDecodeError):
+        return
+    MODEL = str(config.get('model') or MODEL)
+    KEY = str(config.get('api_key') or KEY)
+    BASE = str(config.get('base_url') or BASE)
+    DIAG = str(config.get('diag_base_url') or DIAG)
+    ADAPTER = str(config.get('diag_model') or ADAPTER)
+
+
+def configure(data):
+    global MODEL, KEY, BASE, DIAG, ADAPTER
+    base = _valid_base(str(data.get('base_url') or BASE))
+    model = str(data.get('model') or '').strip()
+    if not model or len(model) > 160:
+        raise ValueError('模型名不能为空且不能超过 160 个字符')
+    supplied_key = str(data.get('api_key') or '').strip()
+    key = KEY if supplied_key in ('', '********') else supplied_key
+    if len(key) > 500:
+        raise ValueError('API Key 过长')
+    diag = str(data.get('diag_base_url') or '').strip()
+    if diag:
+        diag = _valid_base(diag)
+    config = {'base_url': base, 'model': model, 'api_key': key,
+              'diag_base_url': diag, 'diag_model': str(data.get('diag_model') or ADAPTER).strip()}
+    CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
+    CONFIG_PATH.write_text(json.dumps(config, ensure_ascii=False, indent=2), encoding='utf8')
+    MODEL, KEY, BASE, DIAG, ADAPTER = model, key, base, diag, config['diag_model']
+    return public_config()
+
+
+def public_config():
+    return {'base_url': BASE, 'model': MODEL, 'api_key': _mask(KEY),
+            'diag_base_url': DIAG, 'diag_model': ADAPTER, 'api_ready': bool(KEY and MODEL)}
+
+
+load_config()
 
 
 def redact(text):

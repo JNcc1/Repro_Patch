@@ -11,7 +11,8 @@ export interface Job {
   diagnosis: object | null; a2a: object | null; tokens: number; attempts: number
 }
 export interface Settings {
-  model: string; api_ready: boolean; docker: boolean; diagnosis: string
+  base_url: string; model: string; api_key: string; api_ready: boolean
+  diag_base_url: string; diag_model: string; docker: boolean; diagnosis: string
   max_steps: number; max_attempts: number; timeout: number
 }
 export interface Agent {name: string; url: string; skill: string}
@@ -21,10 +22,10 @@ export const jobPath = (id: string) => '/jobs/' + encodeURIComponent(id)
 export const formatTime = (date: string) => new Date(date).toLocaleString('zh-CN', {
   month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false,
 })
-export async function request<T>(path: string, body?: object, signal?: AbortSignal): Promise<T> {
+export async function request<T>(path: string, body?: object, signal?: AbortSignal, method = body ? 'POST' : 'GET'): Promise<T> {
   const response = await fetch('/api' + path, {
     signal, cache: 'no-store',
-    ...(body && {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)}),
+    ...(body && {method, headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)}),
   })
   const data = await response.json().catch(() => null)
   if (!response.ok || data === null) {

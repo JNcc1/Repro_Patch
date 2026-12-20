@@ -6,6 +6,7 @@ __pycache__/
 *.pem
 *.key
 *.db*
+model-config.json
 *.jsonl
 adapter/
 splits/

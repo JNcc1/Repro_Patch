@@ -28,6 +28,11 @@ flowchart LR
 
 单用户、单 Worker。FastAPI 托管 React 静态构建，SQLite WAL 持久化任务与日志。仅绑定 127.0.0.1，不要公开转发或启用多个 Uvicorn Worker。
 
+## 文档
+
+- [功能与使用指南](docs/USAGE.md)：功能边界、模型 API 获取、启动、真实任务和故障排查。
+- [在线 API 文档](http://127.0.0.1:8000/docs)：服务启动后查看 FastAPI 接口。
+
 ## Windows 启动
 
 在项目目录用 PowerShell 运行 `./start.ps1`，浏览器打开 http://127.0.0.1:8000 。第一次需要 Python 3.11+、Node 22.12+ 和 npm，已构建时可直接 `python main.py`。手动安装：

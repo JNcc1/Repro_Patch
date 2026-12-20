@@ -31,6 +31,20 @@ input {width: 100%; padding: 0; height: 100%; color: #223653; border: none}
 input:focus-visible {outline: none}
 input::placeholder {color: #8391a6}
 [role=alert] {background: #fff2f1; color: #a53c39; border: 1px solid #ffdad7; border-radius: 8px; padding: 12px 16px; margin-top: 16px; overflow-wrap: anywhere; white-space: pre-wrap}
+.notice {background: #e9f8f4; color: #176c63; border: 1px solid #bce9df; border-radius: 8px; padding: 11px 14px; margin-top: 14px; white-space: pre-wrap}
+.config {display: grid; gap: 13px}
+.config > p {margin-bottom: 2px}
+.config label {display: grid; gap: 5px; color: #41536b; font-weight: 600}
+.config .field input {padding: 0 10px}
+.config-sub {display: grid; gap: 12px; padding: 14px; margin-top: 10px; background: #f7fafc; border: 1px solid var(--line); border-radius: 8px}
+details {border-top: 1px solid var(--line); padding-top: 12px}
+summary {cursor: pointer; color: var(--accent); font-weight: 600}
+.actions {justify-content: flex-end; margin-top: 4px}
+.guide-grid {display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 16px}
+.guide-grid article {display: block; padding: 15px; border: 1px solid var(--line); border-radius: 9px; background: #f8fafc}
+.guide-grid article p {font-size: 13px}
+.guide code {color: #116b65; background: #eaf6f3; padding: 1px 4px; border-radius: 4px}
+@media (max-width: 760px) {.guide-grid {grid-template-columns: 1fr} .actions {justify-content: stretch} .actions button {flex: 1}}
 aside {position: fixed; inset: 0 auto 0 0; width: var(--side); padding: 27px 15px; background: linear-gradient(167deg,#132b48,#0d1b31 72%); color: #c0cfe0; display: flex; flex-direction: column}
 .brand {color: white; font-size: 21px; font-weight: 700; letter-spacing: -.85px; margin: 0 10px 46px; gap: 0}
 .brand span {color: #65dec9}

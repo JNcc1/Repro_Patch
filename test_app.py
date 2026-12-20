@@ -71,6 +71,20 @@ def test_rpc_validation_and_error_privacy(monkeypatch):
     assert 'private diagnostic' not in response.text
 
 
+def test_model_settings_are_masked_and_persisted(monkeypatch, tmp_path):
+    monkeypatch.setattr(model, 'CONFIG_PATH', tmp_path / 'model-config.json')
+    from fastapi.testclient import TestClient
+    with TestClient(main.app) as c:
+        saved = c.put('/api/settings/model', json={'base_url':'https://api.example.com/v1','model':'small-code','api_key':'secret-value-1234','diag_base_url':'','diag_model':'repropatch-lora'})
+        assert saved.status_code == 200 and saved.json()['api_key'].endswith('1234')
+        assert 'secret-value' not in saved.text
+        assert c.get('/api/settings').json()['api_ready'] is True
+        reused = c.put('/api/settings/model', json={'base_url':'https://api.example.com/v1','model':'small-code','api_key':'********'})
+        assert reused.status_code == 200 and model.KEY == 'secret-value-1234'
+        bad = c.put('/api/settings/model', json={'base_url':'http://remote.example/v1','model':'x','api_key':'x'})
+        assert bad.status_code == 422
+
+
 def test_demo_sse_and_access(monkeypatch):
     monkeypatch.setattr(main,'TOKEN','testing')
     with TestClient(main.app) as c:

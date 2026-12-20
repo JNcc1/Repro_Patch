@@ -98,11 +98,35 @@ function Metrics({jobs}: {jobs: Job[]}) {
   </>
 }
 
+function Guide() {
+  return <><section className="panel body guide"><h2>模型 API 获取指南</h2>
+    <p>选择一个兼容 OpenAI Chat Completions 的服务商，在控制台创建 API Key，复制模型地址和模型名称到上面的配置表单。API Key 只保存在本机后端的 <code>data/model-config.json</code>，页面不会回显完整密钥。</p>
+    <div className="guide-grid">
+      <article><b>OpenAI 兼容服务</b><p>从服务商的 API 文档获取 Base URL，通常以 <code>/v1</code> 结尾；模型名以控制台列出的名称为准。不要把 Key 提交到 Git。</p></article>
+      <article><b>本地模型服务</b><p>可填本机地址，例如 <code>http://127.0.0.1:11434/v1</code>。本机 HTTP 允许，远程 HTTP 会被后端拒绝；API Key 可按服务要求填写。</p></article>
+      <article><b>推荐检查顺序</b><p>先点“测试连接”，成功后再保存；模型名必须支持 Chat Completions，并能返回 JSON。真实任务会产生模型调用费用。</p></article>
+    </div>
+  </section></>
+}
+
 function Config({data}: {data: Settings}) {
-  const fields = {'模型':data.model || '未配置', '模型 API':data.api_ready ? '已就绪' : '未就绪', 'Docker':data.docker ? '可用' : '不可用', '诊断来源':data.diagnosis || '未配置', '最大步数':data.max_steps, '最大尝试次数':data.max_attempts, '超时时间（秒）':data.timeout}
-  return <section className="panel body"><h2>后端配置</h2><p>只读视图。请在服务端修改运行参数。</p>
-    <dl>{Object.entries(fields).map(([k,v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
-  </section>
+  const [form,setForm] = useState({base_url:data.base_url || 'https://api.openai.com/v1', model:data.model || '', api_key:data.api_key || '', diag_base_url:data.diag_base_url || '', diag_model:data.diag_model || 'repropatch-lora'})
+  const [busy,setBusy] = useState(''); const [notice,setNotice] = useState('')
+  const set = (key: keyof typeof form, value: string) => setForm({...form,[key]:value})
+  async function save(testOnly=false) {
+    setBusy(testOnly ? 'test' : 'save'); setNotice('')
+    try {
+      const result = await request<{ok?:boolean;message?:string}>('/settings/model' + (testOnly ? '/test' : ''), form, undefined, testOnly ? 'POST' : 'PUT')
+      setNotice(result.message || '已保存。新任务将使用新配置。')
+    } catch (e) { setNotice(message(e)) } finally { setBusy('') }
+  }
+  return <><section className="panel body config"><h2>模型 API 配置</h2><p>配置保存在本机后端，不会写入前端代码或提交到仓库。API Key 已配置时只显示末四位。</p>
+    <label>Base URL<span className="field"><input value={form.base_url} onChange={e => set('base_url',e.target.value)} placeholder="https://api.openai.com/v1"/></span></label>
+    <label>模型名称<span className="field"><input value={form.model} onChange={e => set('model',e.target.value)} placeholder="例如 gpt-4o-mini"/></span></label>
+    <label>API Key<span className="field"><input type="password" value={form.api_key} onChange={e => set('api_key',e.target.value)} placeholder="sk-...；留空表示沿用已保存密钥"/></span></label>
+    <details><summary>可选：LoRA 诊断端点</summary><div className="config-sub"><label>诊断 Base URL<span className="field"><input value={form.diag_base_url} onChange={e => set('diag_base_url',e.target.value)} placeholder="留空则使用主模型回退"/></span></label><label>诊断模型名称<span className="field"><input value={form.diag_model} onChange={e => set('diag_model',e.target.value)}/></span></label></div></details>
+    <div className="inline actions"><button disabled={!!busy} onClick={() => save(true)}>{busy === 'test' ? '测试中…' : '测试连接'}</button><button className="primary" disabled={!!busy} onClick={() => save(false)}>{busy === 'save' ? '保存中…' : '保存配置'}</button></div>{notice && <div className="notice">{notice}</div>}
+  </section><section className="panel body"><h2>运行状态</h2><dl>{Object.entries({'模型 API':data.api_ready ? '已就绪' : '未就绪','Docker':data.docker ? '可用' : '不可用','诊断来源':data.diagnosis || '未配置','最大尝试次数':data.max_attempts,'沙箱超时（秒）':data.timeout}).map(([k,v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl></section><Guide/></>
 }
 
 function Overview({page}: {page: keyof typeof pages}) {

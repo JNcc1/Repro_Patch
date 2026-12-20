@@ -85,6 +85,14 @@ async def local_only(request:Request,call_next):
     return response
 
 
+class ModelConfig(BaseModel):
+    base_url: str = Field(default='https://api.openai.com/v1', max_length=300)
+    model: str = Field(default='', max_length=160)
+    api_key: str = Field(default='', max_length=500)
+    diag_base_url: str = Field(default='', max_length=300)
+    diag_model: str = Field(default='repropatch-lora', max_length=160)
+
+
 class Submission(BaseModel):
     issue_url:str=Field(default='',max_length=500)
     commit:str|None=Field(default='',pattern='^(?:[0-9a-fA-F]{7,40})?$')
@@ -179,7 +187,34 @@ def settings():
         ready=subprocess.run(['docker','image','inspect',runner.IMAGE],capture_output=True,timeout=4).returncode==0
     except (OSError,subprocess.TimeoutExpired):
         ready=False
-    return dict(model=model.MODEL or '未配置',api_ready=bool(model.KEY and model.MODEL),docker=ready,diagnosis=model.ADAPTER if model.DIAG else '主模型回退',max_steps=10,max_attempts=2,timeout=90)
+    return dict(**model.public_config(), docker=ready, diagnosis=model.ADAPTER if model.DIAG else '主模型回退', max_steps=10, max_attempts=2, timeout=90)
+
+
+@app.put('/api/settings/model')
+def update_model_config(body: ModelConfig):
+    try:
+        return model.configure(body.model_dump())
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
+@app.post('/api/settings/model/test')
+def test_model_config(body: ModelConfig):
+    try:
+        candidate = body.model_dump()
+        base = model._valid_base(candidate['base_url'])
+        if not candidate['model'].strip():
+            raise ValueError('模型名不能为空')
+        key = candidate['api_key'] if candidate['api_key'] != '********' else model.KEY
+        if not key:
+            raise ValueError('请先填写 API Key')
+        response = __import__('httpx').post(base + '/models', headers={'Authorization': 'Bearer ' + key}, timeout=15, trust_env=False)
+        response.raise_for_status()
+        return {'ok': True, 'message': '连接成功，模型服务可访问'}
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(502, '连接失败：' + type(exc).__name__) from exc
 
 
 @app.get('/api/evals')
