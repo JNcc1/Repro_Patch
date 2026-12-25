@@ -201,20 +201,53 @@ def update_model_config(body: ModelConfig):
 @app.post('/api/settings/model/test')
 def test_model_config(body: ModelConfig):
     try:
-        candidate = body.model_dump()
-        base = model._valid_base(candidate['base_url'])
-        if not candidate['model'].strip():
-            raise ValueError('模型名不能为空')
-        key = candidate['api_key'] if candidate['api_key'] != '********' else model.KEY
-        if not key:
-            raise ValueError('请先填写 API Key')
-        response = __import__('httpx').post(base + '/models', headers={'Authorization': 'Bearer ' + key}, timeout=15, trust_env=False)
-        response.raise_for_status()
-        return {'ok': True, 'message': '连接成功，模型服务可访问'}
+        return model.probe(body.model_dump())
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
-    except Exception as exc:
-        raise HTTPException(502, '连接失败：' + type(exc).__name__) from exc
+    except RuntimeError as exc:
+        raise HTTPException(502, str(exc)) from exc
+
+
+@app.get('/api/evals/summary')
+def summary():
+    from collections import Counter
+    from statistics import median
+    from datetime import datetime
+
+    recent = jobs()
+    stages = {'原有测试通过': 0, '问题已复现': 0, '进入补丁验证': 0, '复现测试转绿': 0, '回归验证通过': 0}
+    blocked = Counter()
+    durations = []
+    total = tokens = first = 0
+    for job in recent:
+        if not job['issue_url'] or job['status'] not in {'SUCCEEDED', 'FAILED', 'NEEDS_INFO'}:
+            continue
+        total += 1
+        tokens += job['tokens']
+        steps = job['steps']
+        names = {step['name'] for step in steps}
+        if steps and steps[-1]['name'] == job['status']:
+            try:
+                seconds = (datetime.fromisoformat(steps[-1]['at']) - datetime.fromisoformat(job['created_at'])).total_seconds()
+            except (KeyError, TypeError, ValueError):
+                seconds = -1
+            if seconds >= 0:
+                durations.append(seconds)
+        passed = {t['name'] for t in job['tests'] if t['exit_code'] == 0 and t.get('passed_digest')}
+        stages['原有测试通过'] += 'Base · 原有测试' in passed
+        stages['问题已复现'] += 'PATCHING' in names
+        stages['进入补丁验证'] += 'VERIFYING' in names
+        stages['复现测试转绿'] += any(n.startswith('F2P · ') for n in passed)
+        if job['status'] == 'SUCCEEDED':
+            stages['回归验证通过'] += 1
+            first += job['attempts'] == 1
+        elif job['status'] == 'NEEDS_INFO':
+            blocked['NEEDS_INFO'] += 1
+        else:
+            phase = next((s['name'] for s in reversed(steps) if s['name'] not in store.END), 'PRECHECK')
+            blocked[phase] += 1
+    return dict(window=len(recent), total=total, tokens=tokens, first=first, stages=stages,
+                blocked=blocked, timed=len(durations), p50=round(median(durations), 1) if durations else None)
 
 
 @app.get('/api/evals')

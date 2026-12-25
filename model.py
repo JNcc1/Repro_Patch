@@ -17,7 +17,15 @@ CONFIG_PATH = Path(os.getenv('REPRO_DATA', Path(__file__).resolve().parent / 'da
 
 
 def _valid_base(value):
+    value = value.strip()
     parsed = urlsplit(value)
+    try:
+        port = parsed.port
+    except ValueError:
+        raise ValueError('模型服务端口无效') from None
+    if (not parsed.hostname or parsed.username is not None or parsed.password is not None or parsed.query or parsed.fragment
+            or port == 0 or '\\' in value or any(c.isspace() for c in value)):
+        raise ValueError('请填写不含凭据、参数和片段的模型服务地址')
     if parsed.scheme == 'https' and parsed.netloc:
         return value.rstrip('/')
     if parsed.scheme == 'http' and parsed.hostname in ('127.0.0.1', 'localhost', '::1'):
@@ -42,16 +50,54 @@ def load_config():
     ADAPTER = str(config.get('diag_model') or ADAPTER)
 
 
+def candidate(data):
+    base = _valid_base(data['base_url'])
+    name = data['model'].strip()
+    if not name:
+        raise ValueError('请填写模型名称')
+    key = data.get('api_key', '').strip()
+    if not key or key == '********' or key.startswith('已配置 · '):
+        with store.lock:
+            if base != BASE.rstrip('/'):
+                raise ValueError('更换模型地址时请重新输入对应的 API Key')
+            key = KEY
+    if not key or not key.isascii() or not key.isprintable():
+        raise ValueError('请填写有效的 API Key')
+    return base, name, key
+
+
+def probe(data):
+    from time import monotonic
+    base, name, key = candidate(data)
+    started = monotonic()
+    try:
+        response = httpx.post(base + '/chat/completions', headers={'Authorization': 'Bearer ' + key},
+                              json={'model': name, 'messages': [{'role':'user', 'content':'Reply only with the JSON object {"ok":true}'}],
+                                    'temperature': 0, 'max_tokens': 32}, timeout=15, trust_env=False)
+        response.raise_for_status()
+        text = response.json()['choices'][0]['message']['content'].strip()
+        if json.loads(text.removeprefix('```json').removesuffix('```')) != {'ok': True}:
+            raise ValueError()
+    except httpx.HTTPStatusError as exc:
+        status = exc.response.status_code
+        hint = {401:'检查密钥', 403:'检查模型权限', 404:'检查地址和模型名', 429:'检查额度或稍后重试'}.get(status, '检查服务配置')
+        raise RuntimeError(f'模型返回 HTTP {status}，请{hint}') from None
+    except httpx.HTTPError:
+        raise RuntimeError('无法连接模型服务或响应超时') from None
+    except (ValueError, KeyError, TypeError, IndexError, AttributeError):
+        raise RuntimeError('模型未返回预期的 JSON，请检查聊天接口兼容性') from None
+    ms = round((monotonic() - started) * 1000)
+    return {'ok': True, 'message': f'聊天与 JSON 响应测试通过，用时 {ms} ms（未保存）'}
+
+
 def configure(data):
+    with store.lock:
+        return _save(data)
+
+
+def _save(data):
     global MODEL, KEY, BASE, DIAG, ADAPTER
-    base = _valid_base(str(data.get('base_url') or BASE))
-    model = str(data.get('model') or '').strip()
-    if not model or len(model) > 160:
-        raise ValueError('模型名不能为空且不能超过 160 个字符')
-    supplied_key = str(data.get('api_key') or '').strip()
-    key = KEY if supplied_key in ('', '********') else supplied_key
-    if len(key) > 500:
-        raise ValueError('API Key 过长')
+    base, model, key = candidate(data)
     diag = str(data.get('diag_base_url') or '').strip()
     if diag:
         diag = _valid_base(diag)

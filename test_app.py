@@ -71,8 +71,28 @@ def test_rpc_validation_and_error_privacy(monkeypatch):
     assert 'private diagnostic' not in response.text
 
 
+def test_metrics_excludes_demo_and_cancelled(monkeypatch):
+    assert main.summary()['p50'] is None
+    runs = []
+    for status in ['SUCCEEDED', 'FAILED', 'NEEDS_INFO', 'CANCELLED', 'QUEUED']:
+        steps = [{'name': 'PATCHING'}, {'name': 'VERIFYING'}] if status in ('SUCCEEDED','FAILED') else []
+        steps.append({'name': status, 'at': '2026-01-01T00:00:10+00:00'})
+        runs.append(dict(status=status, issue_url='private-url', tokens=50, attempts=1,
+                         steps=steps, tests=[], created_at='2026-01-01T00:00:00+00:00'))
+    runs[0]['tests'] = [dict(name=name, exit_code=0, passed_digest='a'*64) for name in ('Base · 原有测试','F2P · 1')]
+    monkeypatch.setattr(main, 'jobs', lambda: runs + [dict(runs[0], issue_url='')])
+    response = TestClient(main.app).get('/api/evals/summary')
+    data = response.json()
+    assert data['total'] == 3 and data['first'] == 1 and data['tokens'] == 150
+    assert data['blocked'] == {'VERIFYING': 1, 'NEEDS_INFO': 1}
+    assert data['p50'] == 10 and data['stages']['复现测试转绿'] == 1
+    assert 'private-url' not in response.text
+
+
 def test_model_settings_are_masked_and_persisted(monkeypatch, tmp_path):
     monkeypatch.setattr(model, 'CONFIG_PATH', tmp_path / 'model-config.json')
+    for name in ('MODEL', 'KEY', 'BASE', 'DIAG', 'ADAPTER'):
+        monkeypatch.setattr(model, name, getattr(model, name))
     from fastapi.testclient import TestClient
     with TestClient(main.app) as c:
         saved = c.put('/api/settings/model', json={'base_url':'https://api.example.com/v1','model':'small-code','api_key':'secret-value-1234','diag_base_url':'','diag_model':'repropatch-lora'})
@@ -81,8 +101,25 @@ def test_model_settings_are_masked_and_persisted(monkeypatch, tmp_path):
         assert c.get('/api/settings').json()['api_ready'] is True
         reused = c.put('/api/settings/model', json={'base_url':'https://api.example.com/v1','model':'small-code','api_key':'********'})
         assert reused.status_code == 200 and model.KEY == 'secret-value-1234'
+        changed = c.put('/api/settings/model', json={'base_url':'https://other.example.com/v1','model':'small-code','api_key':''})
+        assert changed.status_code == 422
         bad = c.put('/api/settings/model', json={'base_url':'http://remote.example/v1','model':'x','api_key':'x'})
         assert bad.status_code == 422
+
+
+def test_model_probe_checks_chat_and_json(monkeypatch):
+    from unittest.mock import Mock
+    response = Mock()
+    response.json.return_value = {'choices': [{'message': {'content': '{"ok":true}'}}]}
+    post = Mock(return_value=response)
+    monkeypatch.setattr(model.httpx, 'post', post)
+    result = model.probe({'base_url':'https://api.example.com/v1','model':'small-code','api_key':'secret-value-1234'})
+    assert result['ok'] is True and '未保存' in result['message']
+    assert post.call_args.args[0] == 'https://api.example.com/v1/chat/completions'
+    assert post.call_args.kwargs['json']['model'] == 'small-code'
+    response.json.return_value = {'choices': [{'message': {'content': 'not json'}}]}
+    with pytest.raises(RuntimeError, match='JSON'):
+        model.probe({'base_url':'https://api.example.com/v1','model':'small-code','api_key':'secret-value-1234'})
 
 
 def test_demo_sse_and_access(monkeypatch):

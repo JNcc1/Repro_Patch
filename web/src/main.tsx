@@ -81,19 +81,27 @@ function List({jobs}: {jobs: Job[]}) {
   </section>
 }
 
-function Metrics({jobs}: {jobs: Job[]}) {
-  const real = jobs.filter(j => !demo(j))
-  const done = real.filter(j => ['SUCCEEDED','FAILED'].includes(j.status))
-  const success = done.filter(j => j.status === 'SUCCEEDED').length
-  const stats = {'任务总量':real.length, '成功率':done.length ? (100 * success / done.length).toFixed(1) + '%' : '—', '平均尝试次数':done.length ? (done.reduce((n,j) => n+j.attempts,0)/done.length).toFixed(1) : '—', '累计 Tokens':real.reduce((n,j) => n+j.tokens,0).toLocaleString()}
+interface Summary {
+  window:number; total:number; tokens:number; first:number; p50:number|null; timed:number
+  stages:Record<string,number>; blocked:Record<string,number>
+}
+
+function Metrics({data}: {data: Summary}) {
+  const {total, stages, blocked} = data
+  const ratio = (n:number) => total ? `${(100*n/total).toFixed(1)}%` : '—'
+  const stats = {'首次修复通过率':ratio(data.first), '最终通过率':ratio(stages['回归验证通过']), 'P50 耗时':data.p50 === null ? '—' : `${data.p50} s`, '累计 Tokens':data.tokens.toLocaleString()}
+  const bar = (key:string,n:number) => <div key={key} className="bar">
+    {key === 'PRECHECK' ? '任务预检' : labels[key as Job['status']] || key}
+    <progress value={n} max={total}/><code>{n}/{total}</code></div>
   return <>
     <div className="cards">{Object.entries(stats).map(([name,value]) => <section className="panel" key={name}>{name}<strong>{value}</strong></section>)}</div>
-    <section className="panel body"><h2>任务状态分布</h2>
-      <p>统计最近返回的 {jobs.length} 条任务，已排除 {jobs.length-real.length} 条演示。成功率和平均尝试次数仅统计已成功或已失败的任务。</p>
-      {real.length ? Object.entries(labels).map(([key,label]) => {
-        const count = real.filter(j => j.status === key).length
-        return count ? <div key={key} className="bar">{label}<progress value={count} max={real.length}/><code>{count}</code></div> : null
-      }) : <Empty text="暂无可评测任务"/>}
+    <section className="panel body"><div className="heading"><h2>修复漏斗</h2>
+      <a download="repropatch-metrics.json" href={'data:application/json;charset=utf-8,'+encodeURIComponent(JSON.stringify(data,null,2))}>导出匿名统计 ↓</a></div>
+      <p>最近 {data.window} 条记录中，{total} 个真实任务已结束（含待补充，排除取消与示例）。每次重试单独计数。P50 含排队时间，计时样本 {data.timed} 个。</p>
+      {total ? Object.entries(stages).map(([key,n]) => bar(key,n)) : <Empty text="暂无可评测任务"/>}
+    </section>
+    <section className="panel body"><h2>未通过任务停在哪一步？</h2><p>按最后执行阶段统计，占全部有效任务的比例。具体原因见任务日志。</p>
+      {Object.keys(blocked).length ? Object.entries(blocked).map(([key,n]) => bar(key,n)) : <Empty text="暂无未通过记录"/>}
     </section>
   </>
 }
@@ -110,7 +118,8 @@ function Guide() {
 }
 
 function Config({data}: {data: Settings}) {
-  const [form,setForm] = useState({base_url:data.base_url || 'https://api.openai.com/v1', model:data.model || '', api_key:data.api_key || '', diag_base_url:data.diag_base_url || '', diag_model:data.diag_model || 'repropatch-lora'})
+  const [form,setForm] = useState({base_url:data.base_url || 'https://api.openai.com/v1', model:data.model || '', api_key:'', diag_base_url:data.diag_base_url || '', diag_model:data.diag_model || 'repropatch-lora'})
+  const keyHint = data.api_key ? `当前${data.api_key}；留空沿用，更换地址时需重新输入` : 'sk-...'
   const [busy,setBusy] = useState(''); const [notice,setNotice] = useState('')
   const set = (key: keyof typeof form, value: string) => setForm({...form,[key]:value})
   async function save(testOnly=false) {
@@ -123,21 +132,21 @@ function Config({data}: {data: Settings}) {
   return <><section className="panel body config"><h2>模型 API 配置</h2><p>配置保存在本机后端，不会写入前端代码或提交到仓库。API Key 已配置时只显示末四位。</p>
     <label>Base URL<span className="field"><input value={form.base_url} onChange={e => set('base_url',e.target.value)} placeholder="https://api.openai.com/v1"/></span></label>
     <label>模型名称<span className="field"><input value={form.model} onChange={e => set('model',e.target.value)} placeholder="例如 gpt-4o-mini"/></span></label>
-    <label>API Key<span className="field"><input type="password" value={form.api_key} onChange={e => set('api_key',e.target.value)} placeholder="sk-...；留空表示沿用已保存密钥"/></span></label>
+    <label>API Key<span className="field"><input type="password" value={form.api_key} onChange={e => set('api_key',e.target.value)} placeholder={keyHint}/></span></label>
     <details><summary>可选：LoRA 诊断端点</summary><div className="config-sub"><label>诊断 Base URL<span className="field"><input value={form.diag_base_url} onChange={e => set('diag_base_url',e.target.value)} placeholder="留空则使用主模型回退"/></span></label><label>诊断模型名称<span className="field"><input value={form.diag_model} onChange={e => set('diag_model',e.target.value)}/></span></label></div></details>
     <div className="inline actions"><button disabled={!!busy} onClick={() => save(true)}>{busy === 'test' ? '测试中…' : '测试连接'}</button><button className="primary" disabled={!!busy} onClick={() => save(false)}>{busy === 'save' ? '保存中…' : '保存配置'}</button></div>{notice && <div className="notice">{notice}</div>}
   </section><section className="panel body"><h2>运行状态</h2><dl>{Object.entries({'模型 API':data.api_ready ? '已就绪' : '未就绪','Docker':data.docker ? '可用' : '不可用','诊断来源':data.diagnosis || '未配置','最大尝试次数':data.max_attempts,'沙箱超时（秒）':data.timeout}).map(([k,v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl></section><Guide/></>
 }
 
 function Overview({page}: {page: keyof typeof pages}) {
-  const jobs = page === 'jobs' || page === 'metrics'
-  const {data,error,refresh} = useResource<Job[] | Agent[] | Settings>(jobs ? '/jobs' : '/' + page, jobs)
+  const path = page === 'metrics' ? '/evals/summary' : '/' + page
+  const {data,error,refresh} = useResource<Job[] | Agent[] | Settings | Summary>(path, page === 'jobs' || page === 'metrics')
   return <>
     <div className="heading"><h1>{pages[page]}</h1><button onClick={refresh}><Icon name="refresh" size={16}/>刷新</button></div>
     {page === 'jobs' && <CreateJob/>}
     {error && <div role="alert">{error}{data ? ' 当前显示上次读取的数据。' : ''}</div>}
     {!data && !error && <p>正在加载…</p>}
-    {data && (page === 'jobs' ? <List jobs={data as Job[]}/> : page === 'metrics' ? <Metrics jobs={data as Job[]}/> : page === 'settings' ? <Config data={data as Settings}/> :
+    {data && (page === 'jobs' ? <List jobs={data as Job[]}/> : page === 'metrics' ? <Metrics data={data as Summary}/> : page === 'settings' ? <Config data={data as Settings}/> :
       <section className="panel body"><h2>Agent 服务</h2><p>由后端提供的服务地址与技能。</p>
         {(data as Agent[]).map(a => <article key={a.name + a.url}><Icon name="agents" size={26}/><div><b>{a.name}</b><p>{a.url}</p></div><code>{a.skill}</code></article>)}
         {!(data as Agent[]).length && <Empty text="暂无 Agent 服务"/>}
